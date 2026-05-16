@@ -34,7 +34,12 @@ if [[ -z "$target" ]] || [[ "$target" == "-h" ]] || [[ "$target" == "--help" ]];
   exit 0
 fi
 
-repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." 2>/dev/null && pwd || pwd)"
+script_source="${BASH_SOURCE[0]-}"
+if [[ -n "${script_source}" ]]; then
+  repo_root="$(cd "$(dirname "${script_source}")/.." 2>/dev/null && pwd || pwd)"
+else
+  repo_root="$(pwd)"
+fi
 src_dir="${repo_root}/skills/segfault-advanced"
 source_mode="local"
 
