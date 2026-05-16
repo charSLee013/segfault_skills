@@ -16,35 +16,32 @@
 
 ## Quick Start
 
-如果你只是想赶紧装上它：
+如果你只想复制一条命令直接安装，不想先 clone 到本地：
+
+### Install this skill to talk to your Claude Code
 
 ```bash
-git clone <repo-url>
-cd <repo-dir>
-bash scripts/install-skill.sh codex
+curl -fsSL https://raw.githubusercontent.com/charSLee013/segfault_skills/master/scripts/install-skill.sh | bash -s -- claude
 ```
 
-或者：
+### Install this skill for Codex
 
 ```bash
-git clone <repo-url>
-cd <repo-dir>
-bash scripts/install-skill.sh claude
+curl -fsSL https://raw.githubusercontent.com/charSLee013/segfault_skills/master/scripts/install-skill.sh | bash -s -- codex
 ```
 
-如果你不想判断自己当前是 Codex 还是 Claude 环境，也可以：
+### Auto-detect Codex vs Claude
 
 ```bash
-git clone <repo-url>
-cd <repo-dir>
-bash scripts/install-skill.sh auto
+curl -fsSL https://raw.githubusercontent.com/charSLee013/segfault_skills/master/scripts/install-skill.sh | bash -s -- auto
 ```
 
-装完后你会得到一个可安装 skill 目录：
+这三条命令都不需要你先把仓库 clone 到本地。脚本会：
 
-```text
-skills/segfault-advanced/
-```
+- 从 GitHub 下载本 skill
+- 安装到对应的 user-level skills 目录
+- 校验 `SKILL.md`、`references/`、`checklists/`
+- 打印最终安装路径
 
 ## Install
 
@@ -54,7 +51,27 @@ skills/segfault-advanced/
 skills/segfault-advanced/
 ```
 
-### A. One-command local install
+### A. One-command remote install
+
+No local clone required:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/charSLee013/segfault_skills/master/scripts/install-skill.sh | bash -s -- codex
+```
+
+or:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/charSLee013/segfault_skills/master/scripts/install-skill.sh | bash -s -- claude
+```
+
+or:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/charSLee013/segfault_skills/master/scripts/install-skill.sh | bash -s -- auto
+```
+
+### B. One-command local install
 
 From a cloned copy of this repository:
 
@@ -80,13 +97,13 @@ What the script does:
 - verifies that `SKILL.md`, `references/`, and `checklists/` are present
 - prints the final install path
 
-### B. Codex manual install
+### C. Codex manual install
 
 Clone this repository, then copy the skill directory into your Codex skills path:
 
 ```bash
-git clone <repo-url>
-cp -R <repo-dir>/skills/segfault-advanced ~/.codex/skills/segfault-advanced
+git clone https://github.com/charSLee013/segfault_skills.git
+cp -R segfault_skills/skills/segfault-advanced ~/.codex/skills/segfault-advanced
 ```
 
 If you use `CODEX_HOME`, install to:
@@ -95,42 +112,44 @@ If you use `CODEX_HOME`, install to:
 $CODEX_HOME/skills/segfault-advanced
 ```
 
-### C. Claude Code manual install
+### D. Claude Code manual install
 
 Clone this repository, then copy the skill directory into your Claude skills path:
 
 ```bash
-git clone <repo-url>
-cp -R <repo-dir>/skills/segfault-advanced ~/.claude/skills/segfault-advanced
+git clone https://github.com/charSLee013/segfault_skills.git
+cp -R segfault_skills/skills/segfault-advanced ~/.claude/skills/segfault-advanced
 ```
 
-### D. Paste this into Claude Code
+### E. Paste this into Claude Code
 
 If you like the “install this skill to talk to your Claude Code” style, paste this:
 
 ```text
 Install the segfault-advanced skill for me.
 
-1. Clone this repository into a temporary local directory.
-2. Copy skills/segfault-advanced into ~/.claude/skills/segfault-advanced
-3. Verify that SKILL.md, references/, and checklists/ are present.
-4. Tell me the final install path.
+1. Download and run:
+   curl -fsSL https://raw.githubusercontent.com/charSLee013/segfault_skills/master/scripts/install-skill.sh | bash -s -- claude
+2. Verify that SKILL.md, references/, and checklists/ are present.
+3. Tell me the final install path.
 ```
 
-### E. Or paste this to your AI agent
+### F. Or paste this to your AI agent
 
 ```text
 Install the segfault-advanced skill for me:
 
-1. Clone this repository into a temporary local directory.
-2. Copy skills/segfault-advanced into my user-level skills directory.
-   - For Codex, prefer ~/.codex/skills/segfault-advanced
-   - For Claude Code, prefer ~/.claude/skills/segfault-advanced
+1. Run the published installer script from:
+   https://raw.githubusercontent.com/charSLee013/segfault_skills/master/scripts/install-skill.sh
+2. Use target:
+   - codex for Codex
+   - claude for Claude Code
+   - auto if the environment should be detected automatically
 3. Verify that SKILL.md, references/, and checklists/ are present.
 4. Tell me the final install path.
 ```
 
-### F. Codex-specific installer route
+### G. Codex-specific installer route
 
 If this repository is published on GitHub, Codex users can also use the GitHub skill-install flow instead of copying the directory manually. Manual install is still the canonical path for this repository.
 
