@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+  cat <<'EOF'
+Upload a local task directory to /sec/work and start it in remote tmux.
+
+Usage:
+  segfault-deploy-run HOST LOCAL_DIR TASK_NAME COMMAND
+
+Example:
+  segfault-deploy-run segfault-primary ./job my-job './run.sh'
+EOF
+}
+
+if [[ "${1:-}" == "-h" ]] || [[ "${1:-}" == "--help" ]] || [[ $# -ne 4 ]]; then
+  usage
+  exit 0
+fi
+
+host="$1"
+local_dir="$2"
+task_name="$3"
+command="$4"
+
+[[ -d "$local_dir" ]] || {
+  echo "error: local directory does not exist: $local_dir" >&2
+  exit 1
+}
+
+case "$task_name" in
+  *[!A-Za-z0-9._-]*|"")
+    echo "error: TASK_NAME may contain only letters, numbers, dot, underscore, and dash" >&2
+    exit 1
+    ;;
+esac
+
+remote_dir="/sec/work/${task_name}"
+remote_log="/sec/logs/${task_name}.log"
+
+ssh "$host" "mkdir -p '$remote_dir' /sec/logs /sec/run"
+rsync -az --delete "${local_dir%/}/" "${host}:${remote_dir}/"
+
+remote_command=$(printf '%q' "cd '$remote_dir' && { $command; } 2>&1 | tee -a '$remote_log'")
+ssh "$host" "tmux has-session -t '$task_name' 2>/dev/null && tmux kill-session -t '$task_name' || true; tmux new-session -d -s '$task_name' bash -lc $remote_command"
+
+echo "uploaded: ${local_dir} -> ${host}:${remote_dir}"
+echo "started remote tmux session: ${task_name}"
+echo "log: ${host}:${remote_log}"
+echo "observe: ssh ${host} 'tmux ls; tail -n 80 ${remote_log}'"

@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+"""Create a reusable Host segfault-* entry from a Segfault login transcript."""
+
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import shutil
+import stat
+import sys
+import time
+from pathlib import Path
+
+
+KEY_RE = re.compile(
+    r"-----BEGIN OPENSSH PRIVATE KEY-----\n.*?\n-----END OPENSSH PRIVATE KEY-----",
+    re.DOTALL,
+)
+HOSTNAME_RE = re.compile(r"^\s*HostName\s+(\S+)", re.MULTILINE | re.IGNORECASE)
+IDENTITY_RE = re.compile(r"^\s*IdentityFile\s+(\S+)", re.MULTILINE | re.IGNORECASE)
+SECRET_RE = re.compile(r"\bSECRET=([A-Za-z0-9_./+=:@-]+)|SECRET\s*:\s*([A-Za-z0-9_./+=:@-]+)")
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Append a reusable Host segfault-* SSH config block from a Segfault transcript."
+    )
+    parser.add_argument("alias", help="SSH alias to write, for example segfault-primary")
+    parser.add_argument("--from-transcript", required=True, help="Path to captured Segfault login output")
+    parser.add_argument("--ssh-config", default=str(Path.home() / ".ssh" / "config"))
+    parser.add_argument("--identity-dir", default=str(Path.home() / ".ssh"))
+    parser.add_argument("--force", action="store_true", help="Allow appending even if alias already exists")
+    return parser.parse_args()
+
+
+def existing_hosts(config_text: str) -> set[str]:
+    hosts: set[str] = set()
+    for line in config_text.splitlines():
+        parts = line.strip().split()
+        if len(parts) >= 2 and parts[0].lower() == "host":
+            hosts.update(parts[1:])
+    return hosts
+
+
+def main() -> int:
+    args = parse_args()
+    if not args.alias.startswith("segfault-"):
+        print("error: alias must start with segfault-", file=sys.stderr)
+        return 2
+
+    transcript_path = Path(args.from_transcript)
+    text = transcript_path.read_text(encoding="utf-8", errors="replace")
+
+    key_match = KEY_RE.search(text)
+    hostname_match = HOSTNAME_RE.search(text)
+    identity_match = IDENTITY_RE.search(text)
+    secret_matches = SECRET_RE.findall(text)
+
+    if not key_match:
+        print("error: transcript does not contain an OpenSSH private key", file=sys.stderr)
+        return 1
+    if not hostname_match:
+        print("error: transcript does not contain HostName", file=sys.stderr)
+        return 1
+    if not secret_matches:
+        print("error: transcript does not contain SECRET", file=sys.stderr)
+        return 1
+
+    home = Path.home()
+    ssh_config = Path(args.ssh_config).expanduser()
+    identity_dir = Path(args.identity_dir).expanduser()
+    identity_dir.mkdir(parents=True, exist_ok=True)
+    os.chmod(identity_dir, stat.S_IRWXU)
+
+    identity_name = "id_sf-" + hostname_match.group(1).replace(".", "-")
+    if identity_match:
+        identity_name = Path(identity_match.group(1)).name
+    identity_path = identity_dir / identity_name
+    identity_for_config = str(identity_path)
+    default_ssh_dir = home / ".ssh"
+    try:
+        identity_for_config = "~/" + str(identity_path.relative_to(home))
+    except ValueError:
+        pass
+    if identity_dir == default_ssh_dir:
+        identity_for_config = f"~/.ssh/{identity_path.name}"
+
+    key = key_match.group(0).strip() + "\n"
+    identity_path.write_text(key, encoding="utf-8")
+    os.chmod(identity_path, stat.S_IRUSR | stat.S_IWUSR)
+
+    secret = ""
+    for setenv_secret, label_secret in secret_matches:
+        secret = setenv_secret or label_secret
+    hostname = hostname_match.group(1)
+
+    ssh_config.parent.mkdir(parents=True, exist_ok=True)
+    if ssh_config.exists():
+        config_text = ssh_config.read_text(encoding="utf-8", errors="replace")
+        if args.alias in existing_hosts(config_text) and not args.force:
+            print(f"error: Host {args.alias} already exists in {ssh_config}; use --force to append anyway", file=sys.stderr)
+            return 1
+        backup = ssh_config.with_name(f"{ssh_config.name}.bak.{time.strftime('%Y%m%d%H%M%S')}")
+        shutil.copy2(ssh_config, backup)
+    else:
+        config_text = ""
+        backup = None
+
+    block = (
+        f"\nHost {args.alias}\n"
+        f"    User root\n"
+        f"    HostName {hostname}\n"
+        f"    IdentityFile {identity_for_config}\n"
+        f"    SetEnv SECRET={secret}\n"
+    )
+
+    with ssh_config.open("a", encoding="utf-8") as handle:
+        if config_text and not config_text.endswith("\n"):
+            handle.write("\n")
+        handle.write(block)
+    os.chmod(ssh_config, stat.S_IRUSR | stat.S_IWUSR)
+
+    print(f"wrote key: {identity_path}")
+    if backup:
+        print(f"backed up ssh config: {backup}")
+    print(f"appended Host {args.alias} to {ssh_config}")
+    print(f"verify with: ssh {args.alias} 'hostname; cat /config/self/limits; ls -la /sec'")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

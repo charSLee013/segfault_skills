@@ -1,33 +1,26 @@
 # segfault-advanced skill
 
-> 让 AI agent 更稳地使用 Segfault：重连同一台服务器、保活任务、上传和运行程序、以及正确使用 reverse port / cloudflared / WireGuard / GSocket。
+> 让 AI agent 以共享、可恢复的方式使用 Segfault：先复用同一台
+> `segfault-*` 机器，保留 `SECRET`，本地 tmux 挂前台 SSH，远端
+> `/sec` + tmux + 日志执行任务。
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Agent Skill](https://img.shields.io/badge/Agent-Skill-7c3aed)](skills/segfault-advanced/SKILL.md)
 
-这是一个面向 **Segfault root server 实操** 的单技能仓库。它不讲抽象理念，重点是把最容易出错的地方打包成一个可以安装给 Codex 或 Claude 的 skill：
-
-- `SECRET` 怎么获取、保存、验证
-- 怎么确保回到的是同一台 Segfault 服务器
-- SSH 断开后如何保证任务不死
-- 自己的 Python / Node / 单二进制程序应该放哪、怎么跑
-- 什么时候用 reverse port，什么时候用 `cloudflared`
-- 什么时候该上 WireGuard 或 GSocket
+这是一个面向 **Segfault root server 实操** 的单技能仓库。它现在只保留一条主线：共享复用、可恢复执行、日志落盘、少创建新 VM。
 
 ## Quick Start
 
-如果你只想复制一条命令直接安装，不想先 clone 到本地：
-
-### Install this skill to talk to your Claude Code
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/charSLee013/segfault_skills/master/scripts/install-skill.sh | bash -s -- claude
-```
-
-### Install this skill for Codex
+### Install for Codex
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/charSLee013/segfault_skills/master/scripts/install-skill.sh | bash -s -- codex
+```
+
+### Install for Claude Code
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/charSLee013/segfault_skills/master/scripts/install-skill.sh | bash -s -- claude
 ```
 
 ### Auto-detect Codex vs Claude
@@ -36,251 +29,119 @@ curl -fsSL https://raw.githubusercontent.com/charSLee013/segfault_skills/master/
 curl -fsSL https://raw.githubusercontent.com/charSLee013/segfault_skills/master/scripts/install-skill.sh | bash -s -- auto
 ```
 
-这三条命令都不需要你先把仓库 clone 到本地。脚本会：
+The installer copies `skills/segfault-advanced/` into the selected user-level
+skills directory and verifies `SKILL.md`, `references/`, `checklists/`, and
+`scripts/`. It is idempotent: running the same command again replaces the same
+target directory with the current skill contents instead of creating duplicate
+skills.
 
-- 从 GitHub 下载本 skill
-- 安装到对应的 user-level skills 目录
-- 校验 `SKILL.md`、`references/`、`checklists/`
-- 打印最终安装路径
+## What This Skill Enforces
 
-## Install
+- `~/.ssh/config` is the shared state source.
+- Reusable Segfault hosts must be named `Host segfault-*`.
+- Each reusable host must include `SetEnv SECRET=...`.
+- Agents must check existing `segfault-*` hosts before creating a new VM.
+- If reuse fails and a new VM is created, the new key/config/SECRET must be
+  written back to `~/.ssh/config` immediately.
+- A local `tmux` session should keep the foreground SSH control connection open.
+- Remote work runs under remote `tmux`, with durable files in `/sec/work` and
+  logs in `/sec/logs`.
+- Each job starts by reading `/config/self/limits`.
+- Do not use masscan on Segfault.
+- For HTTP/TLS fingerprint parity, prefer a JA3/TLS-compatible curl build such
+  as `curl-impersonate`.
+- If a target needs a real browser or JavaScript/CDP behavior after that,
+  CloakBrowser is documented as a heavy optional fallback, not the default path.
 
-你安装的实际 skill 内容在：
+## Typical Workflow
 
-```text
-skills/segfault-advanced/
-```
-
-### A. One-command remote install
-
-No local clone required:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/charSLee013/segfault_skills/master/scripts/install-skill.sh | bash -s -- codex
-```
-
-or:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/charSLee013/segfault_skills/master/scripts/install-skill.sh | bash -s -- claude
-```
-
-or:
+List reusable machines:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/charSLee013/segfault_skills/master/scripts/install-skill.sh | bash -s -- auto
+skills/segfault-advanced/scripts/list-segfault-hosts
 ```
 
-### B. One-command local install
-
-From a cloned copy of this repository:
+Verify one:
 
 ```bash
-bash scripts/install-skill.sh codex
+ssh segfault-primary 'hostname; cat /config/self/limits; ls -la /sec'
 ```
 
-or:
+Keep the control connection alive locally:
 
 ```bash
-bash scripts/install-skill.sh claude
+skills/segfault-advanced/scripts/segfault-keepalive-tmux segfault-primary
 ```
 
-or:
+Upload local work and run it remotely:
 
 ```bash
-bash scripts/install-skill.sh auto
+skills/segfault-advanced/scripts/segfault-deploy-run \
+  segfault-primary \
+  ./my-task \
+  my-task \
+  './run.sh'
 ```
 
-What the script does:
-
-- copies `skills/segfault-advanced/` into your user-level skills directory
-- verifies that `SKILL.md`, `references/`, and `checklists/` are present
-- prints the final install path
-
-### C. Codex manual install
-
-Clone this repository, then copy the skill directory into your Codex skills path:
+If no existing host works, capture the first-login transcript and write the new
+shared entry:
 
 ```bash
-git clone https://github.com/charSLee013/segfault_skills.git
-cp -R segfault_skills/skills/segfault-advanced ~/.codex/skills/segfault-advanced
+ssh root@segfault.net | tee transcript.txt
+skills/segfault-advanced/scripts/segfault-bootstrap \
+  --from-transcript transcript.txt \
+  segfault-primary
 ```
 
-If you use `CODEX_HOME`, install to:
+## Goal Controller Runner
 
-```text
-$CODEX_HOME/skills/segfault-advanced
-```
+For this repository's `goal/` controller, two runner scripts are intentionally
+separated:
 
-### D. Claude Code manual install
-
-Clone this repository, then copy the skill directory into your Claude skills path:
+- Preflight understanding only:
 
 ```bash
-git clone https://github.com/charSLee013/segfault_skills.git
-cp -R segfault_skills/skills/segfault-advanced ~/.claude/skills/segfault-advanced
+bash scripts/run-ccd-goal-preflight.sh
 ```
 
-### E. Paste this into Claude Code
+- Real task execution:
 
-If you like the “install this skill to talk to your Claude Code” style, paste this:
-
-```text
-Install the segfault-advanced skill for me.
-
-1. Download and run:
-   curl -fsSL https://raw.githubusercontent.com/charSLee013/segfault_skills/master/scripts/install-skill.sh | bash -s -- claude
-2. Verify that SKILL.md, references/, and checklists/ are present.
-3. Tell me the final install path.
+```bash
+bash scripts/run-ccd-goal-exec.sh
 ```
 
-### F. Or paste this to your AI agent
-
-```text
-Install the segfault-advanced skill for me:
-
-1. Run the published installer script from:
-   https://raw.githubusercontent.com/charSLee013/segfault_skills/master/scripts/install-skill.sh
-2. Use target:
-   - codex for Codex
-   - claude for Claude Code
-   - auto if the environment should be detected automatically
-3. Verify that SKILL.md, references/, and checklists/ are present.
-4. Tell me the final install path.
-```
-
-### G. Codex-specific installer route
-
-If this repository is published on GitHub, Codex users can also use the GitHub skill-install flow instead of copying the directory manually. Manual install is still the canonical path for this repository.
-
-## What you get
-
-安装后，这个 skill 会帮助 agent 更稳地处理：
-
-- `SECRET` 获取、保存、验证、重连
-- `info` 免密码/简化登录工作流
-- `/sec`、`/tmp`、`/sec/usr` 的持久化边界
-- `tmux` / `nohup` / `rc.local` 的使用场景
-- Python / Node / 单二进制程序的上传、运行、日志和保活
-- reverse port / `cloudflared` / WireGuard / GSocket 的选择和用法
-
-## Use cases
-
-### Case 1: “Why did my Segfault files disappear?”
-
-The answer is often not data loss. It is usually one of:
-
-- reconnecting without the original `SECRET`
-- starting work before testing reconnect
-- storing important files outside persistent paths
-
-The skill routes the agent to the practical recovery and prevention flow.
-
-### Case 2: “How do I keep my job alive after SSH disconnect?”
-
-The skill explains:
-
-- why plain foreground shells are fragile
-- when to use `tmux`
-- when `nohup` is enough
-- when `/sec/usr/etc/rc.local` is appropriate
-
-### Case 3: “How do I upload and run my own program on Segfault?”
-
-The skill gives operational patterns for:
-
-- `scp` / `sftp`
-- Python apps with persistent virtualenvs
-- Node apps with project-local dependencies
-- single static binaries
-- logs, reattach, and verification
-
-### Case 4: “How do I expose or route traffic correctly?”
-
-The skill covers:
-
-- reverse port for temporary raw `IP:PORT`
-- `cloudflared` for browser-friendly HTTPS URLs
-- WireGuard for custom exit routing
-- GSocket for peer-to-peer style SSH/SFTP/mount/relay between self-controlled hosts behind NAT
-
-## What this is
-
-This repository packages a single installable agent skill for **real Segfault operations**.
-
-It is designed for:
-
-- Codex users
-- Claude Code users
-- anyone who wants a portable skill folder instead of loose notes
-
-It is not designed as:
-
-- a general Linux sysadmin skill
-- an offensive operations playbook
-- a multi-skill suite
-
-## Repository layout
+## Repository Layout
 
 ```text
 .
 ├── README.md
 ├── LICENSE
+├── scripts/
+│   └── install-skill.sh
 └── skills/
     └── segfault-advanced/
         ├── SKILL.md
+        ├── scripts/
+        │   ├── list-segfault-hosts
+        │   ├── segfault-bootstrap
+        │   ├── segfault-keepalive-tmux
+        │   └── segfault-deploy-run
         ├── references/
-        │   ├── 01-session-maintenance.md
-        │   ├── 02-reverse-port.md
-        │   ├── 03-cloudflared.md
-        │   ├── 04-wireguard.md
-        │   └── 05-gsocket.md
+        │   └── 01-session-maintenance.md
         └── checklists/
             ├── first-login-and-reconnect.md
             ├── long-running-task-survival.md
             ├── upload-and-run-python.md
-            ├── upload-and-run-node.md
-            └── publish-web-service.md
+            └── upload-and-run-node.md
 ```
 
-## How the skill is organized
-
-### `SKILL.md`
-
-The entrypoint. It is intentionally short and discovery-focused:
-
-- when the skill applies
-- which bundled reference to open next
-- which checklist to use for copy-paste execution
-
-### `references/`
-
-The long-form, explanation-heavy docs:
-
-- `SECRET`
-- `info`
-- `/sec`
-- `tmux`
-- runtime layout
-- upload workflows
-- reverse port
-- `cloudflared`
-- WireGuard
-- GSocket
-
-### `checklists/`
-
-Short operational playbooks for the most common tasks.
-
-## Sources and grounding
+## Sources and Grounding
 
 This skill is grounded primarily in:
 
 - Segfault main page: <https://www.thc.org/segfault/>
 - Segfault FAQ: <https://www.thc.org/segfault/faq/>
-- Segfault WireGuard docs: <https://www.thc.org/segfault/wireguard/>
-- GSocket project docs: <https://github.com/hackerschoice/gsocket>
-- THC cheat sheet: <https://github.com/hackerschoice/thc-tips-tricks-hacks-cheat-sheet>
+- curl-impersonate: <https://github.com/lwthiker/curl-impersonate>
 
 ## License
 

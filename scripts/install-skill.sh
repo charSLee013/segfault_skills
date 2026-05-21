@@ -108,8 +108,8 @@ mkdir -p "$parent_dir"
 rm -rf "$dest"
 cp -R "$src_dir" "$dest"
 
-if [[ ! -f "${dest}/SKILL.md" ]] || [[ ! -d "${dest}/references" ]] || [[ ! -d "${dest}/checklists" ]]; then
-  echo "error: install verification failed, expected SKILL.md, references/, and checklists/ under ${dest}" >&2
+if [[ ! -f "${dest}/SKILL.md" ]] || [[ ! -d "${dest}/references" ]] || [[ ! -d "${dest}/checklists" ]] || [[ ! -d "${dest}/scripts" ]]; then
+  echo "error: install verification failed, expected SKILL.md, references/, checklists/, and scripts/ under ${dest}" >&2
   exit 1
 fi
 
@@ -122,3 +122,4 @@ echo "Installed files:"
 echo "  ${dest}/SKILL.md"
 echo "  ${dest}/references/"
 echo "  ${dest}/checklists/"
+echo "  ${dest}/scripts/"

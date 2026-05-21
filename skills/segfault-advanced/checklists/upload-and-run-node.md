@@ -1,61 +1,31 @@
-# Checklist: Upload and Run a Node App
+# Upload and Run a Node Task
 
-Use this for a Node-based service or script you want to keep persistent on Segfault.
+## Local Prep
 
-## Upload
-
-Preferred if `info` is already set up:
+Keep source local, then upload the task directory:
 
 ```bash
-scp -r ./my-node-app your-server-name:/sec/work/
+skills/segfault-advanced/scripts/segfault-deploy-run \
+  segfault-primary \
+  ./my-node-task \
+  my-node-task \
+  'npm ci && npm start'
 ```
 
-Fallback:
+The helper uploads to `/sec/work/my-node-task` and starts remote `tmux` with logs
+at `/sec/logs/my-node-task.log`.
+
+## Manual Equivalent
 
 ```bash
-scp -r -o "SetEnv SECRET=XXX..." ./my-node-app root@NNN.segfault.net:/sec/work/
+rsync -az ./my-node-task/ segfault-primary:/sec/work/my-node-task/
+ssh segfault-primary 'tmux new-session -d -s my-node-task "cd /sec/work/my-node-task && npm ci && npm start 2>&1 | tee -a /sec/logs/my-node-task.log"'
 ```
 
-## Prepare runtime on Segfault
+## Verify
 
 ```bash
-mkdir -p /sec/logs/my-node-app
-cd /sec/work/my-node-app
-npm install
+ssh segfault-primary 'tmux ls; tail -n 80 /sec/logs/my-node-task.log'
 ```
 
-This keeps the project and its local dependencies under persistent storage.
-
-## Run under `tmux`
-
-```bash
-tmux new -s my-node-app
-cd /sec/work/my-node-app
-node server.js 2>&1 | tee -a /sec/logs/my-node-app/app.log
-```
-
-Detach:
-
-```text
-Ctrl-b d
-```
-
-## Verify later
-
-```bash
-tmux attach -t my-node-app
-tail -n 50 /sec/logs/my-node-app/app.log
-ps -ef | grep node
-```
-
-If it exposes a local port:
-
-```bash
-ss -lntp | grep 3000
-```
-
-## Common mistakes
-
-- relying on global installs instead of project-local runtime state
-- writing logs to non-persistent locations
-- forgetting to verify that you reconnected to the same server before upload
+Keep dependencies, source, outputs, and logs under `/sec/work` or `/sec/logs`.

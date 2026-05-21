@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+  cat <<'EOF'
+Keep a foreground SSH connection to a Segfault host in local tmux.
+
+Usage:
+  segfault-keepalive-tmux HOST [SESSION]
+
+HOST must normally be a ~/.ssh/config alias such as segfault-primary.
+EOF
+}
+
+if [[ "${1:-}" == "-h" ]] || [[ "${1:-}" == "--help" ]] || [[ $# -lt 1 ]]; then
+  usage
+  exit 0
+fi
+
+host="$1"
+session="${2:-segfault-control-${host//[^A-Za-z0-9_-]/-}}"
+
+if ! command -v tmux >/dev/null 2>&1; then
+  echo "error: tmux is required for the local control connection" >&2
+  exit 1
+fi
+
+if tmux has-session -t "$session" 2>/dev/null; then
+  echo "tmux session already exists: $session"
+  echo "attach with: tmux attach -t $session"
+  exit 0
+fi
+
+tmux new-session -d -s "$session" "ssh -tt ${host}"
+echo "started local tmux SSH control session: $session"
+echo "attach with: tmux attach -t $session"

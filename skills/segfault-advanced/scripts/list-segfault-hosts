@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+  cat <<'EOF'
+List reusable Segfault SSH hosts from ~/.ssh/config.
+
+Usage:
+  list-segfault-hosts [--ssh-config PATH] [--names-only]
+
+Only Host aliases beginning with segfault-* are considered reusable skill state.
+EOF
+}
+
+ssh_config="${HOME}/.ssh/config"
+names_only=0
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --ssh-config)
+      ssh_config="${2:?missing path after --ssh-config}"
+      shift 2
+      ;;
+    --names-only)
+      names_only=1
+      shift
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      echo "error: unknown argument: $1" >&2
+      usage >&2
+      exit 2
+      ;;
+  esac
+done
+
+[[ -f "$ssh_config" ]] || exit 0
+
+awk -v names_only="$names_only" '
+function reset_block() {
+  host_count = 0
+  hostname = "-"
+  identity = "-"
+  secret = "missing"
+}
+
+function flush_block(  i, host) {
+  for (i = 1; i <= host_count; i++) {
+    host = hosts[i]
+    if (host ~ /^segfault-/) {
+      if (names_only == 1) {
+        print host
+      } else {
+        printf "%-24s hostname=%-28s identity=%-32s secret=%s\n", host, hostname, identity, secret
+      }
+    }
+  }
+}
+
+BEGIN { reset_block() }
+
+/^[[:space:]]*Host[[:space:]]+/ {
+  flush_block()
+  reset_block()
+  for (i = 2; i <= NF; i++) {
+    hosts[++host_count] = $i
+  }
+  next
+}
+
+tolower($1) == "hostname" {
+  hostname = $2
+  next
+}
+
+tolower($1) == "identityfile" {
+  identity = $2
+  next
+}
+
+tolower($1) == "setenv" {
+  for (i = 2; i <= NF; i++) {
+    if ($i ~ /^SECRET=/) {
+      secret = "present"
+    }
+  }
+  next
+}
+
+END { flush_block() }
+' "$ssh_config"

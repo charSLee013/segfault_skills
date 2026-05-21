@@ -1,67 +1,49 @@
-# Checklist: Keep a Long-Running Task Alive
+# Long-Running Task Survival Checklist
 
-Use this when you want a process to survive your SSH disconnect and remain easy to inspect later.
-
-## Recommended pattern: `tmux` + persistent logs
-
-1. Reconnect to the correct server.
-2. Attach or create your main session:
-   ```bash
-   tmux attach -t segfault-main || tmux new -s segfault-main
-   ```
-3. Create a log directory for the app:
-   ```bash
-   mkdir -p /sec/logs/my-app
-   ```
-4. Start the app inside `tmux` and write logs under `/sec`:
-   ```bash
-   your-command 2>&1 | tee -a /sec/logs/my-app/app.log
-   ```
-5. Detach:
-   ```text
-   Ctrl-b d
-   ```
-6. Disconnect SSH.
-
-## Recheck later
-
-1. Reconnect.
-2. Reattach:
-   ```bash
-   tmux attach -t segfault-main
-   ```
-3. Inspect the process and logs:
-   ```bash
-   ps -ef | grep your-command
-   tail -n 50 /sec/logs/my-app/app.log
-   ```
-
-## If the task is a TCP service
-
-Check the listening port:
+## Before Starting
 
 ```bash
-ss -lntp | grep 8080
+skills/segfault-advanced/scripts/list-segfault-hosts
+ssh segfault-primary 'cat /config/self/limits'
+skills/segfault-advanced/scripts/segfault-keepalive-tmux segfault-primary
 ```
 
-Replace `8080` with the actual port.
+Keep one local tmux session attached to SSH while the free-tier server is in use.
 
-## Secondary pattern: detached non-interactive command
-
-Only use this if you do not need an interactive console:
+## Remote Layout
 
 ```bash
-nohup your-command >/sec/logs/my-app/app.log 2>&1 &
+ssh segfault-primary 'mkdir -p /sec/work/my-task /sec/logs /sec/run'
 ```
 
-Still verify it:
+Put scripts and outputs under `/sec/work/my-task`. Put logs under
+`/sec/logs/my-task.log`.
+
+## Start the Task
 
 ```bash
-ps -ef | grep your-command
+ssh segfault-primary \
+  'tmux new-session -d -s my-task "cd /sec/work/my-task && ./run.sh 2>&1 | tee -a /sec/logs/my-task.log"'
 ```
 
-## Do not rely on this alone
+## Observe with One Loop
 
-- plain foreground SSH shell
-- SSH keepalive without `tmux`
-- logs under `/tmp`
+```bash
+while true; do
+  ssh segfault-primary 'date; tmux ls; tail -n 40 /sec/logs/my-task.log'
+  sleep 60
+done
+```
+
+Avoid parallel SSH/SFTP watchdogs on the free tier.
+
+## Recover
+
+```bash
+ssh segfault-primary 'tmux attach -t my-task'
+rsync -az segfault-primary:/sec/work/my-task/results/ ./results/
+```
+
+Remember: remote `tmux` survives ordinary SSH disconnects, but it does not
+survive container destruction. Durable proof must be in `/sec/work` or
+`/sec/logs`.

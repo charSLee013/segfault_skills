@@ -1,60 +1,46 @@
-# Checklist: First Login and Reconnect
+# First Login and Reconnect Checklist
 
-Use this when you have just created a new Segfault server and want a safe setup path before doing real work.
-
-## First login
-
-1. Log in:
-   ```bash
-   ssh root@segfault.net
-   ```
-2. Start a persistent terminal session immediately:
-   ```bash
-   tmux new -s segfault-main
-   ```
-3. Create durable working paths:
-   ```bash
-   mkdir -p /sec/work /sec/bin /sec/logs /sec/tmp /sec/run
-   ```
-4. Set up the easier long-term login method:
-   ```bash
-   info
-   ```
-5. Before your first real disconnect, log out once and copy the full line that looks like:
-   ```text
-   Access with      : ssh -o "SetEnv SECRET=XXX..." root@NNN.segfault.net
-   ```
-6. Save that full reconnect command locally.
-
-## Reconnect test
-
-1. Reconnect using the saved command exactly.
-2. Verify that you are back on the same server:
-   ```bash
-   hostname
-   echo "$SF_HOSTNAME $SF_LID $SF_FQDN"
-   ls /sec
-   tmux attach -t segfault-main
-   ```
-
-## If `SetEnv` is not supported
-
-Use the FAQ fallback:
+## Reuse Existing Host First
 
 ```bash
-SECRET=XXX ssh -o "SendEnv SECRET" root@segfault.net
+skills/segfault-advanced/scripts/list-segfault-hosts
+ssh segfault-primary 'hostname; cat /config/self/limits; ls -la /sec'
 ```
 
-Or:
+Proceed only if the chosen host is a `Host segfault-*` entry with
+`SetEnv SECRET=...`.
+
+## Keep the Control Connection Open
 
 ```bash
-ssh secret@NNN.segfault.net
+skills/segfault-advanced/scripts/segfault-keepalive-tmux segfault-primary
 ```
 
-## Success condition
+This keeps a local tmux window attached to the foreground SSH session.
 
-You are done when:
+## Create Only After Reuse Fails
 
-- you can reconnect to the same server without guessing
-- `/sec` still contains your setup directories
-- your `tmux` session is still there
+```bash
+ssh root@segfault.net | tee transcript.txt
+```
+
+Handle the interactive free-tier flow: password, 30 second wait, keypress, and
+the printed key/config/SECRET block. If the prompt asks whether to show the
+SECRET, answer yes and keep the full transcript.
+
+Then save it under the shared naming rule:
+
+```bash
+skills/segfault-advanced/scripts/segfault-bootstrap \
+  --from-transcript transcript.txt \
+  segfault-primary
+```
+
+## Verify the Saved Host
+
+```bash
+ssh segfault-primary 'hostname; cat /config/self/limits; mkdir -p /sec/work /sec/bin /sec/logs /sec/tmp /sec/run; ls -la /sec'
+```
+
+Do not start real work until reconnect proves that `SECRET` returns to the same
+server.

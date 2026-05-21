@@ -1,53 +1,75 @@
 ---
 name: segfault-advanced
-description: Use when working with Segfault disposable root servers, especially when the user needs to reconnect to the same server with SECRET, preserve long-running work across SSH disconnects, upload or run their own programs under persistent storage, expose a service through reverse port or cloudflared, or route traffic through Segfault using WireGuard or GSocket.
+description: Use when working with Segfault disposable root servers, especially when an agent must reuse an existing server, preserve SECRET-based access, keep a foreground SSH control connection alive, run recoverable tasks under tmux, or upload and execute code under /sec.
 ---
 
 # Segfault Advanced
 
-This skill is for practical work on Segfault root servers. It focuses on the parts that usually go wrong in real use: reconnecting to the same server, keeping tasks alive after SSH disconnect, storing code and logs in the right place, and choosing the right network path for exposure or routing.
+Use Segfault as a scarce shared machine, not as a throwaway VM factory. The
+default workflow is: reuse an existing `Host segfault-*`, keep one local tmux
+window attached to SSH, put all durable work under `/sec`, and run long tasks in
+remote `tmux` with logs under `/sec/logs`.
 
-## How to use this skill
+## Mandatory Order
 
-Start by routing the task to the right bundled file:
+1. Check `~/.ssh/config` for `Host segfault-*` entries before creating anything.
+   Use `scripts/list-segfault-hosts` if available.
+2. Prefer an existing host that has `HostName`, `IdentityFile`, and
+   `SetEnv SECRET=...`. Missing `SECRET` means it is not a safe reusable entry.
+3. Verify identity and limits before work:
 
-- Reconnect, `SECRET`, `info`, `/sec`, `tmux`, uploads, running your own programs:
+   ```bash
+   ssh segfault-primary 'hostname; cat /config/self/limits; ls -la /sec'
+   ```
+
+4. Keep a foreground SSH control connection open in local `tmux`:
+
+   ```bash
+   scripts/segfault-keepalive-tmux segfault-primary
+   ```
+
+5. Develop locally. Upload to `/sec/work/<task>` with `scp` or `rsync`.
+6. Run long tasks inside remote `tmux`; write logs and outputs to `/sec/logs`
+   and `/sec/work`, not to terminal scrollback.
+7. If all reusable `segfault-*` hosts fail, create a replacement only after the
+   failure is clear. Immediately write the new `Host segfault-*` block back to
+   `~/.ssh/config` so later agents reuse it.
+
+## Core Rules
+
+- `~/.ssh/config` is the shared state source. Do not invent a second registry.
+- Host aliases must use the `segfault-*` prefix.
+- `SECRET` is the server identity. No `SECRET` or wrong `SECRET` can create a
+  different server and make `/sec` look empty.
+- The free tier requires an interactive first login: 30 second wait, keypress,
+  then SECRET/key/config capture. Use `scripts/segfault-bootstrap` to turn the
+  captured transcript into a reusable `segfault-*` entry.
+- Local `tmux` protects the foreground SSH control connection. Remote `tmux`
+  protects long-running commands from ordinary SSH disconnects.
+- `tmux` does not protect against container destruction. Important work must
+  land in `/sec/work` and `/sec/logs`.
+- Read `/config/self/limits` at the start of each task. Respect `SERVERS`,
+  `TX`, `MEMORY`, and `SYN_RATE`.
+- Do not use masscan on Segfault. For HTTP/TLS fingerprint parity, prefer a
+  JA3/TLS-compatible curl build such as `curl-impersonate`.
+- If `curl-impersonate` is still not enough because the target requires a real
+  browser, JavaScript execution, CDP, or browser fingerprint behavior, treat
+  CloakBrowser as a heavy optional fallback. It is not the default path.
+- Avoid parallel watchdog SSH/SFTP polling on the free tier. Use one observer or
+  retrieval loop.
+
+## What To Read Next
+
+- Practical runbook and recovery details:
   `references/01-session-maintenance.md`
-- Temporary public `IP:PORT` exposure:
-  `references/02-reverse-port.md`
-- HTTPS publishing through Cloudflare Tunnel:
-  `references/03-cloudflared.md`
-- Sending Segfault traffic through your own exit path:
-  `references/04-wireguard.md`
-- SSH, SFTP, mounting, or relaying traffic between self-controlled hosts behind NAT:
-  `references/05-gsocket.md`
-
-Use the short operational checklists when the user wants a copy-paste flow instead of a detailed explanation:
-
-- first login and preserving `SECRET`:
+- First login/reconnect checklist:
   `checklists/first-login-and-reconnect.md`
-- keeping jobs alive after disconnect:
+- Long task survival checklist:
   `checklists/long-running-task-survival.md`
-- uploading and running a Python app:
-  `checklists/upload-and-run-python.md`
-- uploading and running a Node app:
+- Upload and run app checklists:
+  `checklists/upload-and-run-python.md`,
   `checklists/upload-and-run-node.md`
-- publishing a local web service:
-  `checklists/publish-web-service.md`
 
-## Core rules
-
-- `SECRET` decides whether the user returns to the same Segfault server.
-- `/sec` is the default persistent home for code, logs, and reusable tools.
-- `tmux` is the default protection layer for long-running work.
-- `info` is the preferred long-term access workflow once the first login is complete.
-- Reverse port and `cloudflared` solve inbound access.
-- WireGuard and GSocket solve outbound routing or peer-to-peer reachability.
-
-## Common mistakes to catch early
-
-- Reconnecting without the old `SECRET` and accidentally creating a fresh server.
-- Running long-lived work in the foreground plain SSH shell instead of `tmux`.
-- Installing or storing important runtime state in non-persistent locations like `/tmp` or ephemeral system paths.
-- Treating SSH keepalive as a substitute for `tmux`.
-- Uploading code to the wrong Segfault server because identity was not verified first.
+This skill intentionally omits advanced networking and public publishing
+features. Keep this project focused on shared Segfault reuse and recoverable
+execution.
